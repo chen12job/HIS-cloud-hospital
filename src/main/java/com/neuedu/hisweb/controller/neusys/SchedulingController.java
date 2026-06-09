@@ -105,11 +105,18 @@ public class SchedulingController {
         }
     }
 
-    @GetMapping("/downloadTemplate")
-    public void downloadTemplate(HttpServletResponse response) throws IOException {
+    @GetMapping("/exportExcel")
+    public void exportExcel(@RequestParam(value = "keyword", required = false) String keyword,
+                            @RequestParam(value = "deptId", required = false) String deptId,
+                            @RequestParam(value = "userId", required = false) String userId,
+                            @RequestParam(value = "regLevel", required = false) String regLevel,
+                            @RequestParam(value = "noon", required = false) String noon,
+                            @RequestParam(value = "start", required = false) String start,
+                            @RequestParam(value = "end", required = false) String end,
+                            HttpServletResponse response) throws IOException {
         try {
-            byte[] data = iService.buildImportTemplate();
-            String fileName = URLEncoder.encode("排班计划导入模板.xlsx", StandardCharsets.UTF_8).replace("+", "%20");
+            byte[] data = iService.exportExcel(keyword, deptId, userId, regLevel, noon, start, end);
+            String fileName = URLEncoder.encode("排班计划.xlsx", StandardCharsets.UTF_8).replace("+", "%20");
             response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
             response.setCharacterEncoding("UTF-8");
             response.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + fileName);

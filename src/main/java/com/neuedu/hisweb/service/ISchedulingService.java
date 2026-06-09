@@ -21,5 +21,5 @@ public interface ISchedulingService extends IService<Scheduling> {
     boolean removeBatch(Collection<Scheduling> entityList);
     boolean importExcel(MultipartFile file) throws Exception;
 
-    byte[] buildImportTemplate() throws Exception;
+    byte[] exportExcel(String keyword, String deptId, String userId, String regLevel, String noon, String start, String end) throws Exception;
 }

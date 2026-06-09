@@ -30,9 +30,7 @@ import java.util.Calendar;
 import java.util.Collection;
 import java.util.Date;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * <p>
@@ -49,7 +47,7 @@ public class SchedulingServiceImpl extends ServiceImpl<SchedulingMapper, Schedul
     private static final String[] IMPORT_HEADERS = {
             "排班日期", "科室ID", "医生ID", "午别", "规则ID", "已预约人数"
     };
-    private static final int TEMPLATE_DATA_ROWS = 200;
+    private static final int EXPORT_MAX_ROWS = 10000;
 
     @Autowired
     private DepartmentMapper departmentMapper;
@@ -130,17 +128,18 @@ public class SchedulingServiceImpl extends ServiceImpl<SchedulingMapper, Schedul
     }
 
     @Override
-    public byte[] buildImportTemplate() throws Exception {
+    public byte[] exportExcel(String keyword, String deptId, String userId, String regLevel, String noon, String start, String end) throws Exception {
+        Page<SchedulingVo> page = Page.of(1, EXPORT_MAX_ROWS);
+        selectPage(page, keyword, deptId, userId, regLevel, noon, start, end);
         try (XSSFWorkbook workbook = new XSSFWorkbook();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
-            createImportSheet(workbook);
-            createReferenceSheet(workbook);
+            createExportSheet(workbook, page.getRecords());
             workbook.write(outputStream);
             return outputStream.toByteArray();
         }
     }
 
-    private void createImportSheet(Workbook workbook) {
+    private void createExportSheet(Workbook workbook, List<SchedulingVo> records) {
         Sheet sheet = workbook.createSheet("排班计划");
         CellStyle headerStyle = createLockedHeaderStyle(workbook);
         CellStyle dataStyle = createUnlockedStyle(workbook);
@@ -153,73 +152,26 @@ public class SchedulingServiceImpl extends ServiceImpl<SchedulingMapper, Schedul
             sheet.setColumnWidth(i, 16 * 256);
         }
 
-        for (int rowIndex = 1; rowIndex <= TEMPLATE_DATA_ROWS; rowIndex++) {
-            Row row = sheet.createRow(rowIndex);
-            for (int colIndex = 0; colIndex < IMPORT_HEADERS.length; colIndex++) {
-                Cell cell = row.createCell(colIndex);
-                cell.setCellStyle(dataStyle);
-            }
+        int rowIndex = 1;
+        for (SchedulingVo item : records) {
+            Row row = sheet.createRow(rowIndex++);
+            createCell(row, 0, item.getSchedDate() == null ? "" : item.getSchedDate().toString(), dataStyle);
+            createCell(row, 1, item.getDeptID(), dataStyle);
+            createCell(row, 2, item.getUserID(), dataStyle);
+            createCell(row, 3, item.getNoon(), dataStyle);
+            createCell(row, 4, item.getRuleID(), dataStyle);
+            createCell(row, 5, item.getRegNum() == null ? 0 : item.getRegNum(), dataStyle);
         }
 
+        int validationEndRow = Math.max(rowIndex, 1);
         DataValidationHelper helper = sheet.getDataValidationHelper();
         DataValidationConstraint noonConstraint = helper.createExplicitListConstraint(new String[]{"上午", "下午"});
-        CellRangeAddressList noonRange = new CellRangeAddressList(1, TEMPLATE_DATA_ROWS, 3, 3);
+        CellRangeAddressList noonRange = new CellRangeAddressList(1, validationEndRow, 3, 3);
         DataValidation noonValidation = helper.createValidation(noonConstraint, noonRange);
         noonValidation.setShowErrorBox(true);
         sheet.addValidationData(noonValidation);
 
         sheet.createFreezePane(0, 1);
-        sheet.protectSheet("hisweb");
-    }
-
-    private void createReferenceSheet(Workbook workbook) {
-        Sheet sheet = workbook.createSheet("ID参考表");
-        CellStyle headerStyle = createLockedHeaderStyle(workbook);
-        CellStyle dataStyle = createLockedDataStyle(workbook);
-        Map<Integer, String> deptNameMap = new HashMap<>();
-        List<Department> departments = departmentMapper.selectList(null);
-        int rowIndex = 0;
-
-        Row deptHeader = sheet.createRow(rowIndex++);
-        createHeaderCells(deptHeader, headerStyle, "科室ID", "科室名称");
-        for (Department department : departments) {
-            Row row = sheet.createRow(rowIndex++);
-            createCell(row, 0, department.getId(), dataStyle);
-            createCell(row, 1, department.getDeptName(), dataStyle);
-            deptNameMap.put(department.getId(), department.getDeptName());
-        }
-
-        rowIndex++;
-        Row userHeader = sheet.createRow(rowIndex++);
-        createHeaderCells(userHeader, headerStyle, "医生ID", "医生姓名", "所属科室ID", "所属科室");
-        LambdaQueryWrapper<User> userWrapper = new LambdaQueryWrapper<>();
-        userWrapper.eq(User::getIsScheduling, "是");
-        List<User> users = userMapper.selectList(userWrapper);
-        for (User user : users) {
-            Row row = sheet.createRow(rowIndex++);
-            createCell(row, 0, user.getId(), dataStyle);
-            createCell(row, 1, user.getRealName(), dataStyle);
-            createCell(row, 2, user.getDeptID(), dataStyle);
-            createCell(row, 3, deptNameMap.getOrDefault(user.getDeptID(), ""), dataStyle);
-        }
-
-        rowIndex++;
-        Row ruleHeader = sheet.createRow(rowIndex++);
-        createHeaderCells(ruleHeader, headerStyle, "规则ID", "规则名称", "科室ID", "医生ID", "医生姓名");
-        List<Rule> rules = ruleMapper.selectList(null);
-        for (Rule rule : rules) {
-            User ruleUser = userMapper.selectById(rule.getUserID());
-            Row row = sheet.createRow(rowIndex++);
-            createCell(row, 0, rule.getId(), dataStyle);
-            createCell(row, 1, rule.getRuleName(), dataStyle);
-            createCell(row, 2, rule.getDeptID(), dataStyle);
-            createCell(row, 3, rule.getUserID(), dataStyle);
-            createCell(row, 4, ruleUser == null ? "" : ruleUser.getRealName(), dataStyle);
-        }
-
-        for (int i = 0; i < 7; i++) {
-            sheet.setColumnWidth(i, 16 * 256);
-        }
         sheet.protectSheet("hisweb");
     }
 
@@ -239,20 +191,6 @@ public class SchedulingServiceImpl extends ServiceImpl<SchedulingMapper, Schedul
         CellStyle style = workbook.createCellStyle();
         style.setLocked(false);
         return style;
-    }
-
-    private CellStyle createLockedDataStyle(Workbook workbook) {
-        CellStyle style = workbook.createCellStyle();
-        style.setLocked(true);
-        return style;
-    }
-
-    private void createHeaderCells(Row row, CellStyle style, String... headers) {
-        for (int i = 0; i < headers.length; i++) {
-            Cell cell = row.createCell(i);
-            cell.setCellValue(headers[i]);
-            cell.setCellStyle(style);
-        }
     }
 
     private void createCell(Row row, int column, Object value, CellStyle style) {
